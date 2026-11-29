@@ -1,0 +1,6 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    { "name": "visor", "runtimeExecutable": "node", "runtimeArgs": ["roblox-short/render.js", "--serve"], "port": 8123 }
+  ]
+}

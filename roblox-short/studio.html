@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Estudio de avatar</title>
+<link rel="icon" href="data:,">
+<style>
+  html, body { margin: 0; background: #111; height: 100%; display: grid; place-items: center; }
+  canvas { max-width: 100%; max-height: 100vh; display: block; }
+</style>
+<script type="importmap">
+{ "imports": {
+  "three": "/node_modules/three/build/three.module.js",
+  "three/addons/": "/node_modules/three/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script type="module">
+// Estudio fotográfico: fondo cielo, plataforma gris redonda, luz suave.
+//   studio.html            -> retrato de un avatar
+//   studio.html?mode=line  -> fila de 6 poses
+import * as THREE from 'three';
+import { R6Character } from './src/character.js';
+
+const params = new URLSearchParams(location.search);
+const line = params.get('mode') === 'line';
+const W = line ? 1920 : 1200, H = line ? 1080 : 1500;
+
+const canvas = document.getElementById('c');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true });
+renderer.setPixelRatio(1);
+renderer.setSize(W, H, false);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.1;
+
+const scene = new THREE.Scene();
+// Fondo: degradado azul cielo
+const bg = document.createElement('canvas'); bg.width = 4; bg.height = 256;
+const g = bg.getContext('2d'); const grad = g.createLinearGradient(0, 0, 0, 256);
+grad.addColorStop(0, '#7fb6ea'); grad.addColorStop(0.55, '#a9d2f5'); grad.addColorStop(1, '#e7f2fb');
+g.fillStyle = grad; g.fillRect(0, 0, 4, 256);
+scene.background = new THREE.CanvasTexture(bg); scene.background.colorSpace = THREE.SRGBColorSpace;
+
+scene.add(new THREE.HemisphereLight('#ffffff', '#b9c4cf', 1.6));
+const key = new THREE.DirectionalLight('#fff4e6', 2.4);
+key.position.set(6, 12, 9); key.castShadow = true;
+key.shadow.mapSize.set(2048, 2048); key.shadow.radius = 6; key.shadow.bias = -0.0005;
+Object.assign(key.shadow.camera, { left: -14, right: 14, top: 10, bottom: -4 });
+scene.add(key);
+const fill = new THREE.DirectionalLight('#dbe9ff', 0.8); fill.position.set(-8, 5, 6); scene.add(fill);
+
+const disk = new THREE.Mesh(new THREE.CylinderGeometry(line ? 17 : 5, line ? 17 : 5, 0.3, 96),
+  new THREE.MeshStandardMaterial({ color: '#e9ecef', roughness: 0.9 }));
+disk.position.y = -0.15; disk.receiveShadow = true; scene.add(disk);
+
+const look = { skin: '#efcaa6', shirt: '#d9a12c', pants: '#2f5f8f', shoes: '#24252a', hair: '#5a3317' };
+const PI = Math.PI;
+// Poses SOLO con rotación X de hombros/caderas (+ cuello en x/y), como el resto del proyecto.
+const poses = [
+  { expr: 'smile', f: (c) => { c.brazos(0.2, -PI * 0.72); c.cabezaRot(-0.05, -0.2); } },        // saludo
+  { expr: 'neutral', f: (c) => { c.brazos(-PI / 2, 0.15); } },                                   // señalar
+  { expr: 'smile', f: (c) => { c.brazos(-0.6, 0.5); c.piernas(-PI * 0.42, 0); } },               // paso / patada
+  { expr: 'scared', f: (c) => { c.brazos(-0.35, -0.35); c.cabezaRot(0.5, 0); } },               // susto, mira abajo
+  { expr: 'smile', f: (c) => { c.brazos(-PI * 0.9, -PI * 0.9); } },                              // ¡brazos arriba!
+  { expr: 'wink', f: (c) => { c.brazos(-PI / 2, -PI / 2); c.cabezaRot(0, -0.2); } },            // brazos al frente
+];
+
+const cam = new THREE.PerspectiveCamera(line ? 30 : 32, W / H, 0.1, 200);
+const hairMode = new URLSearchParams(location.search).get('mode') === 'hair';
+if (hairMode) {
+  const styles = [['curly', '#3a2516', '#f1c9a5', '#4a6fa5'], ['bun', '#2b1a12', '#e8b892', '#8e5a7a'], ['long', '#6b3b1f', '#f3d2bb', '#d98aa8']];
+  styles.forEach(([st, hc, sk, sh], i) => {
+    for (const back of [0, 1]) {
+      const c = new R6Character({ name: 'h' + i, height: 5.2, skin: sk, shirt: sh, pants: '#2f3542', hair: hc, hairStyle: st });
+      c.place((i - 1) * 4.2 + (back ? 13 : -13) * 0, 0, back ? -7 : 0); c.root.rotation.y = back ? Math.PI + 0.5 : 0.45;
+      if (back) c.root.position.x = (i - 1) * 4.2 + 1.2;
+      c.expression = 'smile'; c.updateFace(1); scene.add(c.root);
+    }
+  });
+  cam.position.set(0, 7, 30); cam.lookAt(0, 3.4, -3.5);
+} else if (line) {
+  poses.forEach((p, i) => {
+    const c = new R6Character({ name: 'p' + i, height: 5.2, ...look });
+    c.place((i - 2.5) * 4.6, 0, 0, (i - 2.5) * 4.6 + (i - 2.5) * -0.4, 10);
+    p.f(c); c.expression = p.expr; c.updateFace(1); scene.add(c.root);
+  });
+  cam.position.set(0, 6.5, 40); cam.lookAt(0, 3.0, 0);
+} else {
+  const c = new R6Character({ name: 'nico', height: 5.2, ...look });
+  c.place(0, 0, 0); c.root.rotation.y = 0.5;   // pose 3/4: el brazo que saluda queda hacia atrás, sin tapar la cara
+  poses[0].f(c); c.expression = 'smile'; c.updateFace(1);
+  scene.add(c.root);
+  cam.position.set(1.2, 4.2, 15.5); cam.lookAt(0, 2.95, 0);
+}
+
+renderer.render(scene, cam);
+window.snapshot = () => canvas.toDataURL('image/png').split(',')[1];
+window.ready = true;
+</script>
+</body>
+</html>

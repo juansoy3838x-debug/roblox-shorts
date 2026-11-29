@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pueblo de los altos</title>
+<link rel="icon" href="data:,">
+<style>
+  html, body { margin: 0; height: 100%; background: #111; color: #eee; font: 14px system-ui, sans-serif; overflow: hidden; }
+  #wrap { display: flex; flex-direction: column; align-items: center; height: 100%; }
+  canvas { height: calc(100% - 64px); aspect-ratio: 9 / 16; width: auto; background: #000; display: block; }
+  #ui { display: flex; gap: 10px; align-items: center; padding: 8px 12px; width: min(100%, 720px); box-sizing: border-box; }
+  #ui input[type=range] { flex: 1; }
+  #info { min-width: 260px; font-variant-numeric: tabular-nums; }
+  .bad { color: #ff7b7b; } .ok { color: #8be28b; }
+  body.render #ui { display: none; }
+  body.render canvas { height: auto; width: auto; }
+</style>
+<script type="importmap">
+{ "imports": {
+  "three": "/node_modules/three/build/three.module.js",
+  "three/addons/": "/node_modules/three/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<div id="wrap">
+  <canvas id="c" width="1080" height="1920"></canvas>
+  <div id="ui">
+    <button id="play">▶</button>
+    <input id="scrub" type="range" min="0" max="1" step="0.0001" value="0">
+    <span id="info"></span>
+  </div>
+</div>
+<audio id="audio" preload="auto"></audio>
+<script type="module">
+  import { Director } from './src/director.js';
+  import { CONFIG } from './src/config.js';
+
+  const params = new URLSearchParams(location.search);
+  const renderMode = params.has('render');
+  if (renderMode) document.body.classList.add('render');
+
+  // ?story=pueblo (por defecto) | llamada
+  const storyId = params.get('story') || 'pueblo';
+  const story = (await import(`./src/stories/${storyId}.js`)).default;
+  document.title = story.title;
+  if (story.preload) await story.preload(); // modelos externos (.glb)
+  document.getElementById('audio').src = story.audio;
+  const director = new Director(document.getElementById('c'), story);
+  if (params.has('nocaps')) director.captions = null; // video limpio, sin subtítulos
+  window.director = director;
+  window.CONFIG = CONFIG;
+
+  // Exporta un fotograma como PNG en base64 (lo usa render.js)
+  window.renderFramePNG = (i) => {
+    const info = director.renderFrame(i);
+    const data = director.renderer.domElement.toDataURL('image/png');
+    return { info, data: data.slice(data.indexOf(',') + 1) };
+  };
+  // Hoja de contactos para revisar planos: sheet([[plano, fracción 0..1], ...])
+  window.sheet = (list) => {
+    let cv = document.getElementById('sheet');
+    if (!cv) { cv = document.createElement('canvas'); cv.id = 'sheet'; cv.style.cssText = 'position:fixed;left:0;top:0;z-index:9;background:#000'; cv.onclick = () => cv.remove(); document.body.appendChild(cv); }
+    const w = 360, h = 640, cols = Math.min(list.length, 6), rows = Math.ceil(list.length / cols);
+    cv.width = w * cols; cv.height = h * rows;
+    const g = cv.getContext('2d');
+    list.forEach(([i, f], k) => {
+      const s = director.shots[i - 1];
+      director.renderAt(s.start + s.dur * Math.min(f, 0.999));
+      const x = (k % cols) * w, y = Math.floor(k / cols) * h;
+      g.drawImage(director.renderer.domElement, x, y, w, h);
+      g.fillStyle = '#fff'; g.font = 'bold 26px sans-serif'; g.fillText(`${i} @${f}`, x + 8, y + 30);
+    });
+    const s = Math.min(innerWidth / cv.width, innerHeight / cv.height);
+    cv.style.width = cv.width * s + 'px'; cv.style.height = cv.height * s + 'px';
+  };
+  window.ready = true;
+
+  if (!renderMode) {
+    const audio = document.getElementById('audio');
+    const scrub = document.getElementById('scrub');
+    const info = document.getElementById('info');
+    const playBtn = document.getElementById('play');
+    let T = Number(params.get('t') || 0);
+    const draw = () => {
+      const r = director.renderAt(T);
+      scrub.value = T / director.duration;
+      const c = r.check;
+      const status = c.inside ? `<span class="bad">dentro de ${c.inside}</span>` : c.occluder ? `<span class="bad">tapado por ${c.occluder}</span>` : '<span class="ok">cámara OK</span>';
+      info.innerHTML = `${T.toFixed(2)} s · plano ${r.shot} «${r.word}» · ${status}${c.corrected ? ' (corregida)' : ''}`;
+    };
+    scrub.oninput = () => { T = scrub.value * director.duration; audio.currentTime = T; draw(); };
+    playBtn.onclick = () => {
+      if (audio.paused) { audio.currentTime = T; audio.play(); playBtn.textContent = '❚❚'; }
+      else { audio.pause(); playBtn.textContent = '▶'; }
+    };
+    const loop = () => {
+      if (!audio.paused) { T = audio.currentTime; draw(); }
+      requestAnimationFrame(loop);
+    };
+    draw(); loop();
+  }
+</script>
+</body>
+</html>
